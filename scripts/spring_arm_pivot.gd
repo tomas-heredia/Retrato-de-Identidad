@@ -5,39 +5,98 @@ extends Node3D
 @export_range(-90.0,0.0,0.1, "radians_as_degreea") var min_vbertical_angle: float = - PI/2
 @export_range(0.0,90.0,0.1, "radians_as_degreea") var max_vbertical_angle: float = PI/4
 
-@onready var spring_arm = $SpringArm3D
+@export_group("Recentrado automatico")
+@export var tiempo_muerto: float = 0.6        
+@export var duracion_recentrado: float = 0.8  
+@export var curva_recentrado: float = -2.0  
 
-# Called when the node enters the scene tree for the first time.
+
+const ACCIONES_MANTENIDAS := ["Left", "Right", "Up", "Down"]
+
+const ACCIONES_INSTANTANEAS := ["Jump", "Interact", "pausa"]
+
+@onready var spring_arm = $SpringArm3D
+@onready var tukuy = $"../tukuy_2" 
+
+var offset_y_inicial: float  
+var angulo_vertical_inicial: float   
+var rotacion_al_iniciar_recentrado: Vector2
+var tiempo_sin_input := 0.0
+var recentrando := false
+var progreso_recentrado := 0.0
+
+
 func _ready():
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	angulo_vertical_inicial = rotation.x
+	offset_y_inicial = rotation.y - tukuy.rotation.y
 
 
-func _unhandled_input(event : InputEvent) -> void:
-
+func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and !Global.interactuando:
-		
+		_registrar_input_camara()
+
 		rotation.y -= event.relative.x * sensibilidad_mouse
 		rotation.y = wrapf(rotation.y, 0.0, TAU)
-		
+
 		rotation.x -= event.relative.y * sensibilidad_mouse
-		rotation.x = clamp(rotation.x, min_vbertical_angle,max_vbertical_angle)
-		
+		rotation.x = clamp(rotation.x, min_vbertical_angle, max_vbertical_angle)
+
 
 func _process(delta: float) -> void:
+	
+	if _hay_input_relevante():
+		_registrar_input_camara()
+
 	if Global.interactuando:
 		return
-		
+
 	# ----------------------------------
 	#   JOYSTICK (Right Stick)
 	# ----------------------------------
 	var joy_x := Input.get_action_strength("look_right") - Input.get_action_strength("look_left")
 	var joy_y := Input.get_action_strength("look_down") - Input.get_action_strength("look_up")
-
 	# Zona muerta para evitar drift
 	if abs(joy_x) > 0.05 or abs(joy_y) > 0.05:
-
+		_registrar_input_camara()
 		rotation.y -= joy_x * sensibilidad_joy * delta
 		rotation.y = wrapf(rotation.y, 0.0, TAU)
-
 		rotation.x -= joy_y * sensibilidad_joy * delta
 		rotation.x = clamp(rotation.x, min_vbertical_angle, max_vbertical_angle)
+
+	_actualizar_recentrado(delta)
+
+
+func _hay_input_relevante() -> bool:
+	for accion in ACCIONES_MANTENIDAS:
+		if Input.is_action_pressed(accion):
+			return true
+	for accion in ACCIONES_INSTANTANEAS:
+		if Input.is_action_just_pressed(accion):
+			return true
+	return false
+
+
+func _registrar_input_camara() -> void:
+	tiempo_sin_input = 0.0
+	recentrando = false
+
+
+func _actualizar_recentrado(delta: float) -> void:
+	if recentrando:
+		progreso_recentrado += delta / duracion_recentrado
+		var t = clamp(progreso_recentrado, 0.0, 1.0)
+		var peso = ease(t, curva_recentrado)
+		var objetivo_y = tukuy.rotation.y + offset_y_inicial
+		rotation.x = lerp_angle(rotacion_al_iniciar_recentrado.x, angulo_vertical_inicial, peso)
+		rotation.y = lerp_angle(rotation.y, objetivo_y, peso)
+
+		if t >= 1.0:
+			recentrando = false
+		return
+
+	tiempo_sin_input += delta
+	if tiempo_sin_input >= tiempo_muerto:
+		recentrando = true
+		progreso_recentrado = 0.0
+		rotacion_al_iniciar_recentrado = Vector2(rotation.x, rotation.y)
