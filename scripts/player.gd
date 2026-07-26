@@ -24,7 +24,7 @@ var direction = Vector3(0,0,0)
 var animation : AnimationNodeStateMachinePlayback
 
 @onready var interaccion_label = $Interaccion_label
-@onready var camera = $SpringArmPivot/Camera3D
+@onready var camera = $SpringArmPivot/SpringArm3D/Camera3D
 @onready var coyote_timer = $CoyoteTimer
 @onready var BarraVida: ProgressBar = $Control/BarraSola/BarraVida
 
@@ -107,7 +107,7 @@ func movement(delta):
 	#
 	#direction =  direction.rotated(Vector3.UP, camera.global_rotation.y)
 	if direction:
-		await get_tree().physics_frame
+		#await get_tree().physics_frame
 		if is_on_floor() :
 			animation.travel("run")
 		frenando = false
