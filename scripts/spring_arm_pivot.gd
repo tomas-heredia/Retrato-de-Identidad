@@ -8,28 +8,42 @@ extends Node3D
 @export_group("Recentrado automatico")
 @export var tiempo_muerto: float = 0.6        
 @export var duracion_recentrado: float = 0.8  
-@export var curva_recentrado: float = -2.0  
-
+@export var curva_recentrado: float = -2.0    
+@export_group("Cambio de hombro")
+@export var offset_hombro: float = 0.6        
 
 const ACCIONES_MANTENIDAS := ["Left", "Right", "Up", "Down"]
 
-const ACCIONES_INSTANTANEAS := ["Jump", "Interact", "pausa"]
+const ACCIONES_INSTANTANEAS := ["Jump", "Interact", "pausa", "CambiarHombro"]
 
 @onready var spring_arm = $SpringArm3D
-@onready var tukuy = $"../tukuy_2" 
+@onready var tukuy = $"../tukuy_2"  
 
-var offset_y_inicial: float  
+var offset_y_inicial: float          
 var angulo_vertical_inicial: float   
+
 var rotacion_al_iniciar_recentrado: Vector2
 var tiempo_sin_input := 0.0
 var recentrando := false
 var progreso_recentrado := 0.0
 
+@export_group("Cambio de hombro")
+@export var velocidad_cambio_hombro: float = 4.0  # unidades/seg de la transicion lateral
+
+var offset_x_derecho: float
+var offset_x_izquierdo: float
+var hombro_derecho := true
+var offset_objetivo_x: float
 
 func _ready():
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 	angulo_vertical_inicial = rotation.x
 	offset_y_inicial = rotation.y - tukuy.rotation.y
+
+
+	offset_x_derecho = spring_arm.position.x
+	offset_x_izquierdo = -offset_x_derecho
+	offset_objetivo_x = offset_x_derecho
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -42,9 +56,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		rotation.x -= event.relative.y * sensibilidad_mouse
 		rotation.x = clamp(rotation.x, min_vbertical_angle, max_vbertical_angle)
 
+	if event.is_action_pressed("CambiarHombro") and !Global.interactuando:
+		_alternar_hombro()
+
 
 func _process(delta: float) -> void:
-	
+	# Estos inputs resetean el tiempo muerto siempre, incluso si este
+	# mismo frame Global.interactuando pasa a true (ej: al pausar).
 	if _hay_input_relevante():
 		_registrar_input_camara()
 
@@ -65,6 +83,7 @@ func _process(delta: float) -> void:
 		rotation.x = clamp(rotation.x, min_vbertical_angle, max_vbertical_angle)
 
 	_actualizar_recentrado(delta)
+	_actualizar_cambio_hombro(delta)
 
 
 func _hay_input_relevante() -> bool:
@@ -87,7 +106,11 @@ func _actualizar_recentrado(delta: float) -> void:
 		progreso_recentrado += delta / duracion_recentrado
 		var t = clamp(progreso_recentrado, 0.0, 1.0)
 		var peso = ease(t, curva_recentrado)
+
+		# El objetivo horizontal se recalcula cada frame en base a hacia
+		# donde mira el personaje AHORA MISMO, no a un angulo fijo del inicio.
 		var objetivo_y = tukuy.rotation.y + offset_y_inicial
+
 		rotation.x = lerp_angle(rotacion_al_iniciar_recentrado.x, angulo_vertical_inicial, peso)
 		rotation.y = lerp_angle(rotation.y, objetivo_y, peso)
 
@@ -100,3 +123,12 @@ func _actualizar_recentrado(delta: float) -> void:
 		recentrando = true
 		progreso_recentrado = 0.0
 		rotacion_al_iniciar_recentrado = Vector2(rotation.x, rotation.y)
+
+
+func _alternar_hombro() -> void:
+	hombro_derecho = !hombro_derecho
+	offset_objetivo_x = offset_x_derecho if hombro_derecho else offset_x_izquierdo
+
+
+func _actualizar_cambio_hombro(delta: float) -> void:
+	spring_arm.position.x = move_toward(spring_arm.position.x, offset_objetivo_x, velocidad_cambio_hombro * delta)
